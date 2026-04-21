@@ -16,7 +16,8 @@
 #include "tft_display.h"
 #include "relay_control.h"
 #include "i2s_audio.h"
-#include "ai_placeholder.h"
+#include "ai_placeholder.h"  // Vẫn giữ cho Face Recognition
+#include "wake_word.h"       // Module Edge Impulse thật cho Wake Word
 
 // ==================== CAMERA PINS (Freenove ESP32-S3-CAM) ====================
 // Pinout thực tế của Freenove ESP32-S3-WROOM-1 (N16R8)
@@ -63,15 +64,13 @@ int16_t audioBuffer[I2S_READ_LEN];
 
 // Frame sampling
 unsigned long lastFrameSample = 0;
-const unsigned long FRAME_SAMPLE_INTERVAL = 1000; // Sample mỗi 1 giây
+const unsigned long FRAME_SAMPLE_INTERVAL = 12000; // Hiển thị Camera 12 giây cho bạn ngắm trước khi bắt đầu nhận diện AI
 
 // UI update
 unsigned long lastUIUpdate = 0;
 const unsigned long UI_UPDATE_INTERVAL = 500; // Update UI mỗi 0.5 giây
 
-// Auto trigger sau 3 giây
-unsigned long startTime = 0;
-bool autoTriggered = false;
+// [ĐÃ XÓA] Auto trigger 3 giây - Giờ dùng Wake Word AI thật
 
 // ==================== CAMERA FUNCTIONS ====================
 
@@ -95,13 +94,13 @@ bool initCamera() {
   config.pin_sscb_scl = SIOC_GPIO_NUM;
   config.pin_pwdn = PWDN_GPIO_NUM;
   config.pin_reset = RESET_GPIO_NUM;
-  config.xclk_freq_hz = 10000000; 
-  config.frame_size = FRAMESIZE_240X240; 
-  config.pixel_format = PIXFORMAT_RGB565; // <-- TRẢ LẠI RGB565 cho TFT và AI Model
-  config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
+  config.xclk_freq_hz = 20000000;
+  config.frame_size = FRAMESIZE_240X240;
+  config.pixel_format = PIXFORMAT_JPEG;  // <-- CHÌA KHÓA: Dùng JPEG để bypass lỗi color pipeline OV2640
+  config.grab_mode = CAMERA_GRAB_LATEST; // Luôn lấy khung hình mới nhất
   config.fb_location = CAMERA_FB_IN_PSRAM;
-  config.jpeg_quality = 12; // Không có tác dụng với RGB565
-  config.fb_count = 1;
+  config.jpeg_quality = 4;               // JPEG chất lượng cao nhất (1-63, số nhỏ = nét hơn, 4 là ngưỡng vàng)
+  config.fb_count = 2;                   // Double buffer cho mượt
 
   // Khởi tạo camera
   esp_err_t err = esp_camera_init(&config);
@@ -113,26 +112,26 @@ bool initCamera() {
   // Cấu hình sensor
   sensor_t * s = esp_camera_sensor_get();
   if (s != NULL) {
-    s->set_brightness(s, 0);     // -2 to 2
-    s->set_contrast(s, 0);       // -2 to 2
-    s->set_saturation(s, 0);     // -2 to 2
-    s->set_special_effect(s, 0); // 0 to 6 (0 - No Effect)
-    s->set_whitebal(s, 1);       // 0 = disable , 1 = enable
-    s->set_awb_gain(s, 1);       // 0 = disable , 1 = enable
-    s->set_wb_mode(s, 0);        // 0 to 4
-    s->set_exposure_ctrl(s, 1);  // 0 = disable , 1 = enable
-    s->set_aec2(s, 0);           // 0 = disable , 1 = enable
-    s->set_gain_ctrl(s, 1);      // 0 = disable , 1 = enable
-    s->set_agc_gain(s, 0);       // 0 to 30
-    s->set_gainceiling(s, (gainceiling_t)0);  // 0 to 6
-    s->set_bpc(s, 0);            // 0 = disable , 1 = enable
-    s->set_wpc(s, 1);            // 0 = disable , 1 = enable
-    s->set_raw_gma(s, 1);        // 0 = disable , 1 = enable
-    s->set_lenc(s, 1);           // 0 = disable , 1 = enable
-    s->set_hmirror(s, 0);        // 0 = disable , 1 = enable
-    s->set_vflip(s, 0);          // 0 = disable , 1 = enable
-    s->set_dcw(s, 1);            // 0 = disable , 1 = enable
-    s->set_colorbar(s, 0);       // 0 = disable , 1 = enable
+    s->set_brightness(s, 1);     // Tăng sáng nhẹ (+1) cho rõ mặt
+    s->set_contrast(s, 1);       // Tăng tương phản (+1) cho sắc nét
+    s->set_saturation(s, 0);     // Giữ màu tự nhiên
+    s->set_special_effect(s, 0); // Không hiệu ứng
+    s->set_whitebal(s, 1);       // Bật cân bằng trắng tự động
+    s->set_awb_gain(s, 1);       // Bật AWB gain
+    s->set_wb_mode(s, 0);        // Auto white balance
+    s->set_exposure_ctrl(s, 1);  // Bật tự động phơi sáng
+    s->set_aec2(s, 1);           // BẬT AEC2 - Tự động phơi sáng nâng cao (CỰC KỲ QUAN TRỌNG cho ảnh nét)
+    s->set_gain_ctrl(s, 1);      // Bật tự động tăng gain
+    s->set_agc_gain(s, 0);       // Gain ban đầu = 0 (để AGC tự điều chỉnh)
+    s->set_gainceiling(s, (gainceiling_t)6);  // Nâng trần gain tối đa → sáng hơn trong tối
+    s->set_bpc(s, 1);            // BẬT khử điểm đen (Bad Pixel Correction)
+    s->set_wpc(s, 1);            // Bật khử điểm trắng
+    s->set_raw_gma(s, 1);        // Bật gamma correction
+    s->set_lenc(s, 1);           // Bật sửa méo ống kính
+    s->set_hmirror(s, 0);        // Không lật ngang
+    s->set_vflip(s, 0);          // Không lật dọc
+    s->set_dcw(s, 1);            // Bật downsize
+    s->set_colorbar(s, 0);       // Tắt test colorbar
   }
 
   Serial.println("Camera initialized successfully!");
@@ -209,6 +208,7 @@ void setup() {
   Serial.println("-> Bắt đầu initTFT()");
   Serial.flush();
   initTFT();
+  initCameraDisplayBuffer(); // Cấp phát buffer giải mã JPEG trong PSRAM
 
   Serial.println("-> Bắt đầu initDHT()");
   Serial.flush();
@@ -222,17 +222,18 @@ void setup() {
   Serial.flush();
   initRelay();
 
+  Serial.println("-> Bắt đầu initWakeWord()");
+  Serial.flush();
+  initWakeWord();
+
   // Hiển thị màn hình IDLE
   Serial.println("-> Bắt đầu displayIdleScreen()");
   Serial.flush();
   displayIdleScreen(0, 0);
 
-  // Khởi tạo timer
-  startTime = millis();
-
   Serial.println("\nSystem ready!");
   Serial.println("Current state: IDLE");
-  Serial.println("Will auto-trigger after 3 seconds...\n");
+  Serial.println("Listening for wake word 'Hey Boo'...\n");
 }
 
 // ==================== STATE MACHINE HANDLERS ====================
@@ -245,20 +246,26 @@ void handleIdleState() {
     lastUIUpdate = millis();
   }
 
-  // Tự động kích hoạt sau 3 giây
-  if (!autoTriggered && millis() - startTime > 3000) {
-    autoTriggered = true;
-    Serial.println("Auto-trigger wake-word after 3 seconds!");
-
-    // Chuyển từ MIC sang Loa
+  // ==================== WAKE WORD DETECTION ====================
+  // Thu âm liên tục vào buffer của Edge Impulse
+  ww_record_audio();
+  
+  // Kiểm tra nếu buffer đã đầy và phân tích inference
+  if (ww_detect()) {
+    Serial.println("\n🎤 WAKE WORD DETECTED: 'Hey Boo'!");
+    
+    // Chuyển từ MIC sang Loa để phát câu chào
     switchToSpeaker();
-    playSuccessSound();
-
+    // TODO: playWavFromFS("/wake.wav"); // Phát "Chào mừng, vui lòng quét khuôn mặt..."
+    playSuccessSound(); // Tạm dùng beep cho đến khi có file WAV
+    
     // Đánh thức camera
     cameraWake();
     displayWakeScreen();
     currentState = STATE_WAKE;
     lastFrameSample = millis();
+    
+    Serial.println("Switching to WAKE state - Camera activated!");
   }
 }
 
@@ -343,7 +350,7 @@ void handleCooldownState() {
   unsigned long elapsed = millis() - cooldownStartTime;
   unsigned long remaining = COOLDOWN_DURATION - elapsed;
 
-  if (remaining > 0) {
+  if (remaining > 0) { 
     int remainingSeconds = remaining / 1000;
     displayCooldown(remainingSeconds);
     delay(1000);

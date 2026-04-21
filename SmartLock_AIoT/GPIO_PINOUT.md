@@ -81,7 +81,7 @@ GND  → GND
 | Camera OV2640 | 4,5,6,7,8,9,10,11,12,13,15,16,17,18 | CỐ ĐỊNH, Freenove |
 | TFT ST7789 | 21,14,1,2,46 | SPI, Sạch 100%, an toàn nhất |
 | DHT11 | 3 | 1-Wire |
-| Mic INMP441 | 41,42,43 | I2S RX (STATE_IDLE) |
+| Mic INMP441 | 41,42,19 | I2S RX (STATE_IDLE) - Đã giời ra 19 để nhả cổng Serial |
 | Speaker MAX98357A | 41,42,45 | I2S TX (STATE_WAKE+) |
 | Relay | 44 | Digital Out |
 
@@ -89,45 +89,40 @@ GND  → GND
 
 ## ⚠️ Ghi chú quan trọng
 
-### GPIO 43 (MIC SD) và UART0 TX
-- GPIO 43 là chân TX của UART0 (Serial)
-- Khi ở STATE_IDLE: cả Serial.println() và I2S MIC cùng dùng GPIO 43
-- Hậu quả: Serial data bị MIC đọc nhầm thành audio → nhiễu wake-word
-- **Giải pháp thực tế:** Giảm Serial.println() trong STATE_IDLE, hoặc rewire SD → GPIO 14
-
-### GPIO 44 (Relay) và UART0 RX
-- GPIO 44 là chân RX của UART0
-- Relay chỉ OUTPUT (không đọc), UART RX chỉ nhận khi có người gõ Serial
-- **Rủi ro thực tế: thấp** – chỉ ảnh hưởng nếu có Serial input
+### ⚠️ Chú ý về dây USB (Serial Log)
+- Tuyệt đối **KHÔNG** cắm bất cứ module nào vào **GPIO 43** và **GPIO 44**. Đây là 2 chân truyền dữ liệu (Text) qua cổng USB máy tính.
+- Cắm vào 2 chân này sẽ làm màn hình Serial hiện toàn chữ rác hoặc đơ cứng mạch nạp. (Microphone và Relay đã được quy hoạch dời sang 19, 20).
 
 ### 💾 Chân Thẻ Nhớ SD (DỰ PHÒNG)
 - **GPIO 38, 39, 40** là 3 chân được hàn cứng với khe cắm thẻ MicroSD ở mặt sau.
 - Bên cạnh đó, 39 và 40 cũng là cổng **JTAG (MTCK, MTDO)**.
 - **Nếu sau này hết chân:** Có thể tái sử dụng chúng cho thiết bị khác BẰNG CÁCH dùng lệnh `gpio_reset_pin(39)` để tước quyền JTAG lúc khởi động và ĐẢM BẢO không cắm thẻ nhớ. Nhưng tránh làm nếu không thực sự cần thiết.
 
-## ⚙️ CẤU HÌNH TFT_eSPI
+## ⚙️ CẤU HÌNH TFT_eSPI (CHUẨN XÁC)
 
-Sau khi xác định pins, cần config thư viện TFT_eSPI:
-
-**File:** `Arduino/libraries/TFT_eSPI/User_Setup.h`
+Sau khi fix toàn bộ các lỗi liên quan đến SPI và JTAG trên Board Freenove S3, cấu hình file `Arduino/libraries/TFT_eSPI/User_Setup.h` BẮT BUỘC như sau. Hãy vứt toàn bộ code cũ và thế bằng khối lệnh này:
 
 ```cpp
-// Uncomment driver
-#define ST7789_DRIVER
+#define ST7789_DRIVER      // Kích hoạt chip ST7789
+#define TFT_WIDTH  240     // Rộng 240
+#define TFT_HEIGHT 240     // Cao 240
 
-// Screen size
-#define TFT_WIDTH  240
-#define TFT_HEIGHT 240
+// --- BỘ GIẢI CỨU LỖI STOREPROHIBITED TRÊN ESP32-S3 CORE 3.X ---
+#define USE_HSPI_PORT      // Bắt buộc: Ép dùng SPI số 3 vì SPI số 2 bị luồng Camera khóa
+#define TFT_MISO 0         // Chân rác (Cực kỳ quan trọng: Core 3.X không cho phep báo -1)
 
-// Pins
-#define TFT_MOSI 35
-#define TFT_SCLK 36
-#define TFT_CS   37
-#define TFT_DC   9
-#define TFT_RST  8
+// --- CHÂN TÍN HIỆU SẠCH (TRÁNH SD Card, JTAG, USB) ---
+#define TFT_MOSI 21        // Sạch 100%
+#define TFT_SCLK 14        // Sạch 100% 
+#define TFT_CS   1         // Sạch 100%
+#define TFT_DC   2         // Sạch 100%
+#define TFT_RST  -1        // Nối dây RST cứng vào nguồn 3.3V hoặc EN để bỏ trống chân GPIO 46
 
-// Optional
-#define TFT_BL   7  // Backlight control
+// Các cấu hình phụ trợ
+#define TFT_BACKLIGHT_ON HIGH
+#define LOAD_GLCD
+#define LOAD_FONT2
+#define SPI_FREQUENCY  40000000 // Chạy ở mức 40Mhz
 ```
 
 ## 🧪 THỨ TỰ TEST

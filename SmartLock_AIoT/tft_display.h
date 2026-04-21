@@ -88,14 +88,94 @@ void displayWakeScreen() {
   tft.println("Position your face...");
 }
 
-// Hiển thị frame camera lên TFT
-void displayCameraFrame(camera_fb_t* fb) {
-  if (!fb || fb->format != PIXFORMAT_RGB565) {
-    return;
-  }
+// ==================== JPEG DECODE CHO CAMERA STREAM ====================
+#include "esp_camera.h"
+#include "img_converters.h"  // Thư viện giải mã JPEG có sẵn trong ESP32 Arduino Core
 
-  // Push frame lên TFT với DMA
-  tft.pushImage(0, 0, fb->width, fb->height, (uint16_t*)fb->buf);
+// Buffer RGB565 tĩnh (nằm trong PSRAM) dùng để hứng kết quả giải mã JPEG
+static uint16_t* rgb565_buf = NULL;
+static const int DISP_WIDTH = 240;
+static const int DISP_HEIGHT = 240;
+
+// Khởi tạo buffer giải mã (gọi 1 lần trong setup)
+void initCameraDisplayBuffer() {
+  if (!rgb565_buf) {
+    // Cấp phát trong PSRAM (240*240*2 = 115200 bytes ~ 112.5KB)
+    rgb565_buf = (uint16_t*)ps_malloc(DISP_WIDTH * DISP_HEIGHT * sizeof(uint16_t));
+    if (rgb565_buf) {
+      Serial.println("  [TFT] Camera display buffer allocated in PSRAM");
+    } else {
+      Serial.println("  [TFT] ERROR: Failed to allocate camera display buffer!");
+    }
+  }
+}
+
+// Hiển thị frame camera lên TFT (hỗ trợ cả JPEG và RGB565)
+void displayCameraFrame(camera_fb_t* fb) {
+  if (!fb) return;
+
+  if (fb->format == PIXFORMAT_JPEG) {
+    // === CHẾ ĐỘ JPEG: Giải mã JPEG → RGB888 → RGB565 → TFT ===
+    if (!rgb565_buf) {
+      Serial.println("[TFT] No decode buffer!");
+      return;
+    }
+
+    // Cấp phát buffer tạm RGB888 trong PSRAM
+    size_t rgb888_len = fb->width * fb->height * 3;
+    uint8_t* rgb888_buf = (uint8_t*)ps_malloc(rgb888_len);
+    if (!rgb888_buf) {
+      Serial.println("[TFT] No RAM for RGB888!");
+      return;
+    }
+    
+    // Giải mã JPEG → RGB888 (1 lần duy nhất)
+    bool decoded = fmt2rgb888(fb->buf, fb->len, PIXFORMAT_JPEG, rgb888_buf);
+    if (decoded) {
+      // Chuyển RGB888 → RGB565
+      int pixels = fb->width * fb->height;
+      if (pixels > DISP_WIDTH * DISP_HEIGHT) pixels = DISP_WIDTH * DISP_HEIGHT;
+      
+      for (int i = 0; i < pixels; i++) {
+        uint8_t r = rgb888_buf[i * 3];
+        uint8_t g = rgb888_buf[i * 3 + 1];
+        uint8_t b = rgb888_buf[i * 3 + 2];
+        rgb565_buf[i] = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3);
+      }
+      
+      free(rgb888_buf);
+      
+      // Đẩy lên TFT
+      int w = fb->width;
+      int h = fb->height;
+      if (w > DISP_WIDTH) w = DISP_WIDTH;
+      if (h > DISP_HEIGHT) h = DISP_HEIGHT;
+      
+      tft.setSwapBytes(true);
+      tft.pushImage(0, 0, w, h, rgb565_buf);
+      tft.setSwapBytes(false);
+    } else {
+      free(rgb888_buf);
+      Serial.println("[TFT] JPEG decode failed!");
+    }
+    
+  } else if (fb->format == PIXFORMAT_RGB565) {
+    // === CHẾ ĐỘ RGB565 TRỰC TIẾP (dự phòng) ===
+    tft.setSwapBytes(true);
+    
+    if (fb->width == 240 && fb->height == 240) {
+      tft.pushImage(0, 0, 240, 240, (uint16_t*)fb->buf);
+    } else {
+      int start_x = (fb->width - 240) / 2;
+      if (start_x < 0) start_x = 0;
+      uint16_t* ptr = (uint16_t*)fb->buf;
+      for (int y = 0; y < 240 && y < fb->height; y++) {
+        tft.pushImage(0, y, 240, 1, ptr + (y * fb->width) + start_x);
+      }
+    }
+    
+    tft.setSwapBytes(false);
+  }
 }
 
 // Hiển thị thông báo thành công

@@ -18,11 +18,11 @@
 #define I2S_MIC_PORT      I2S_NUM_0
 #define I2S_MIC_BCK       41   // GPIO 41 - MTDI (JTAG)
 #define I2S_MIC_WS        42   // GPIO 42 - MTMS (JTAG)
-#define I2S_MIC_DATA_IN   43   // GPIO 43 - U0TXD (thay vì 40)
+#define I2S_MIC_DATA_IN   19   // GPIO 19 - Không dùng 43 (U0TXD) nữa để khỏi bị rác Serial
 
 // I2S cho Speaker (MAX98357A) - Dùng khi WAKE
 #define I2S_SPK_PORT      I2S_NUM_0  // CÙNG PORT với MIC
-#define I2S_SPK_BCK       41   // SHARE với MIC_BCK
+#define I2S_SPK_BCK       41   // SHARE với MIC_BCKC
 #define I2S_SPK_WS        42   // SHARE với MIC_WS
 #define I2S_SPK_DATA_OUT  45   // GPIO 45 - VSPI (khác với MIC)
 
@@ -36,7 +36,7 @@ void initI2SMicrophone() {
   i2s_config_t i2s_config = {
     .mode = (i2s_mode_t)(I2S_MODE_MASTER | I2S_MODE_RX),
     .sample_rate = SAMPLE_RATE,
-    .bits_per_sample = I2S_BITS_PER_SAMPLE_16BIT,
+    .bits_per_sample = I2S_BITS_PER_SAMPLE_32BIT, // CHÌA KHÓA: Phải đọc 32-bit để tránh lỗi phần cứng ESP32-S3 kéo lệch bit
     .channel_format = I2S_CHANNEL_FMT_ONLY_LEFT,
     .communication_format = I2S_COMM_FORMAT_STAND_I2S,
     .intr_alloc_flags = ESP_INTR_FLAG_LEVEL1,
@@ -100,11 +100,17 @@ void initI2SSpeaker() {
   Serial.println("I2S Speaker initialized");
 }
 
-// Đọc audio từ microphone
+// Đọc audio từ microphone (Giờ I2S trả về 32-bit)
 size_t readAudio(int16_t* buffer, size_t bufferSize) {
+  int32_t temp_buf[bufferSize]; 
   size_t bytesRead = 0;
-  i2s_read(I2S_MIC_PORT, buffer, bufferSize * sizeof(int16_t), &bytesRead, portMAX_DELAY);
-  return bytesRead / sizeof(int16_t);
+  i2s_read(I2S_MIC_PORT, temp_buf, bufferSize * sizeof(int32_t), &bytesRead, portMAX_DELAY);
+  
+  size_t samples = bytesRead / sizeof(int32_t);
+  for (size_t i = 0; i < samples; i++) {
+    buffer[i] = temp_buf[i] >> 10; // Dịch phải để scale về 16-bit
+  }
+  return samples;
 }
 
 // Phát audio qua speaker
