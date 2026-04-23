@@ -10,13 +10,14 @@
 #ifndef WAKE_WORD_H
 #define WAKE_WORD_H
 
-#include <zijn-project-1_inferencing.h>
+#include <multi_impulse_inferencing.h>
 #include "i2s_audio.h"
 
 // ==================== CẤU HÌNH ====================
 #define WAKE_WORD_LABEL       "hey_boo"
 #define WAKE_WORD_THRESHOLD   0.6f    // Ngưỡng tin cậy 60% (khớp với model)
 #define WAKE_WORD_DEBUG       true    // In debug ra Serial
+#define AUDIO_GAIN            8       // Hệ số khuếch đại (Tăng âm lượng lên 8 lần để mic cực nhạy)
 
 // ==================== BIẾN NỘI BỘ ====================
 typedef struct {
@@ -63,8 +64,8 @@ bool initWakeWord() {
   
   Serial.printf("  [WW] Slice size: %d samples (%.2f giây)\n", n_samples, (float)n_samples / 16000.0f);
   Serial.printf("  [WW] Labels: ");
-  for (int i = 0; i < EI_CLASSIFIER_LABEL_COUNT; i++) {
-    Serial.printf("%s ", ei_classifier_inferencing_categories[i]);
+  for (int i = 0; i < 3; i++) {  // Wake Word có 3 labels
+    Serial.printf("%s ", ei_classifier_inferencing_categories_890261_1[i]);
   }
   Serial.println();
   Serial.printf("  [WW] Ngưỡng nhận diện: %.0f%%\n", WAKE_WORD_THRESHOLD * 100);
@@ -89,9 +90,17 @@ void ww_record_audio() {
   
   size_t samples_read = bytes_read / sizeof(int32_t);
   
-  // Đổ vào buffer inference (dịch phải để về 16-bit chuẩn)
+  // Đổ vào buffer inference (dịch bit lấy 16-bit và khuếch đại âm lượng)
   for (size_t i = 0; i < samples_read; i++) {
-    ww_inference.buffers[ww_inference.buf_select][ww_inference.buf_count] = temp_buf[i] >> 10;
+    // 1. Dịch phải 8 bit (đưa 24-bit của INMP441 về 16-bit chuẩn)
+    // 2. Nhân với hệ số khuếch đại (để tăng độ nhạy khi ở xa)
+    int32_t sample = (temp_buf[i] >> 8) * AUDIO_GAIN; 
+    
+    // 3. Giới hạn giá trị (Clipping) để chống nổ/rè loa nếu âm thanh quá to
+    if (sample > 32767) sample = 32767;
+    if (sample < -32768) sample = -32768;
+    
+    ww_inference.buffers[ww_inference.buf_select][ww_inference.buf_count] = (int16_t)sample;
     ww_inference.buf_count++;
     
     // Nếu buffer đầy → đánh dấu sẵn sàng và đổi buffer
@@ -115,9 +124,9 @@ bool ww_detect() {
   signal.total_length = EI_CLASSIFIER_SLICE_SIZE;
   signal.get_data = &ww_get_audio_data;
   
-  // Chạy inference liên tục (continuous)
+  // Chạy inference với impulse handle của Wake Word
   ei_impulse_result_t result = { 0 };
-  EI_IMPULSE_ERROR err = run_classifier_continuous(&signal, &result, WAKE_WORD_DEBUG ? false : true);
+  EI_IMPULSE_ERROR err = run_classifier(&impulse_handle_890261_1, &signal, &result, WAKE_WORD_DEBUG ? false : true);
   
   if (err != EI_IMPULSE_OK) {
     Serial.printf("[WW] Inference error: %d\n", err);
@@ -127,7 +136,7 @@ bool ww_detect() {
   // Kiểm tra kết quả
   bool detected = false;
   
-  for (size_t ix = 0; ix < EI_CLASSIFIER_LABEL_COUNT; ix++) {
+  for (size_t ix = 0; ix < 3; ix++) {  // Wake Word có 3 labels
     if (WAKE_WORD_DEBUG) {
       Serial.printf("  %s: %.2f", result.classification[ix].label, result.classification[ix].value);
       if (ix < EI_CLASSIFIER_LABEL_COUNT - 1) Serial.print(" | ");

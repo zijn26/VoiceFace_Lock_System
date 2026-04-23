@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python generate.py --out-directory ./output --api-keys ei_cdbe2a21ab422a43adbc4b72fa9f52cc03c947820d99ee57,ei_13369bb03d24319e6e3ad61a620c448c8fe800b5e3ba2406 --quantization-map 1,1)",
+      "Bash(python generate.py --out-directory ./output --api-keys ei_17e0527a57634cdf0ebf16a3d1ea8e5735c176b9c27869c5,ei_13369bb03d24319e6e3ad61a620c448c8fe800b5e3ba2406 --quantization-map 1,1)",
+      "Bash(rm -rf merged_library)",
+      "Bash(unzip -q deploy.zip -d multi_impulse_library)",
+      "Bash(\"D:/BTLNhung_arduino/SmartLock_AIoT/multi-impulse-deployment-block-main/output/multi_impulse_library/library.properties\":*)",
+      "Bash(rm -f multi_impulse_inferencing.zip)",
+      "Bash(powershell -Command \"Compress-Archive -Path ''D:/BTLNhung_arduino/SmartLock_AIoT/multi-impulse-deployment-block-main/output/multi_impulse_inferencing'' -DestinationPath ''D:/BTLNhung_arduino/SmartLock_AIoT/multi-impulse-deployment-block-main/output/multi_impulse_inferencing.zip''\")",
+      "Bash(powershell -Command \"Expand-Archive -Path 'D:/BTLNhung_arduino/SmartLock_AIoT/multi-impulse-deployment-block-main/output/multi_impulse_inferencing.zip' -DestinationPath 'D:/BTLNhung_arduino/SmartLock_AIoT/multi-impulse-deployment-block-main/output/test_extract2' -Force; Get-ChildItem 'D:/BTLNhung_arduino/SmartLock_AIoT/multi-impulse-deployment-block-main/output/test_extract2' | Select-Object -First 5\")",
+      "Bash(grep -r \"zijn-project-1\\\\|model-phan-biet-nguoi\" D:/BTLNhung_arduino/SmartLock_AIoT/ --include=*.h --include=*.ino)"
+    ]
+  }
+}

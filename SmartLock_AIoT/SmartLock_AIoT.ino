@@ -1,3 +1,5 @@
+#include <ESP32Time.h>
+
 /*
  * HỆ THỐNG KHÓA THÔNG MINH AIOT ĐA PHƯƠNG THỨC
  * ESP32-S3-WROOM-1-Cam (N16R8: 16MB Flash, 8MB PSRAM)
@@ -16,8 +18,8 @@
 #include "tft_display.h"
 #include "relay_control.h"
 #include "i2s_audio.h"
-#include "ai_placeholder.h"  // Vẫn giữ cho Face Recognition
-#include "wake_word.h"       // Module Edge Impulse thật cho Wake Word
+#include "ai_placeholder.h"  // Face Recognition
+#include "wake_word.h"       // Wake Word Detection
 
 // ==================== CAMERA PINS (Freenove ESP32-S3-CAM) ====================
 // Pinout thực tế của Freenove ESP32-S3-WROOM-1 (N16R8)
@@ -43,8 +45,7 @@
 // ==================== SYSTEM STATES ====================
 enum SystemState {
   STATE_IDLE,           // Camera ngủ, hiển thị nhiệt độ, nghe wake-word
-  STATE_WAKE,           // Đánh thức camera, hiển thị live stream
-  STATE_AI_PROCESSING,  // Frame sampling và nhận diện khuôn mặt
+  STATE_WAKE,           // Đánh thức camera, hiển thị live stream và chạy AI liên tục
   STATE_ACTION,         // Mở khóa hoặc báo động
   STATE_COOLDOWN        // Vô hiệu hóa 15 phút sau 3 lần sai
 };
@@ -63,8 +64,10 @@ const int MAX_FAILED_ATTEMPTS = 3;
 int16_t audioBuffer[I2S_READ_LEN];
 
 // Frame sampling
-unsigned long lastFrameSample = 0;
-const unsigned long FRAME_SAMPLE_INTERVAL = 12000; // Hiển thị Camera 12 giây cho bạn ngắm trước khi bắt đầu nhận diện AI
+unsigned long wakeStartTime = 0;
+const unsigned long WAKE_DURATION = 12000; // Hiển thị Camera 12 giây
+const unsigned long AI_INFERENCE_INTERVAL = 2000; // Chạy AI mỗi 2 giây
+unsigned long lastAIInference = 0;
 
 // UI update
 unsigned long lastUIUpdate = 0;
@@ -263,8 +266,9 @@ void handleIdleState() {
     cameraWake();
     displayWakeScreen();
     currentState = STATE_WAKE;
-    lastFrameSample = millis();
-    
+    wakeStartTime = millis();
+    lastAIInference = millis();
+
     Serial.println("Switching to WAKE state - Camera activated!");
   }
 }
@@ -275,33 +279,41 @@ void handleWakeState() {
   if (fb) {
     displayCameraFrame(fb);
 
-    // Frame sampling cho AI processing
-    if (millis() - lastFrameSample > FRAME_SAMPLE_INTERVAL) {
-      Serial.println("Sampling frame for AI processing...");
-      currentState = STATE_AI_PROCESSING;
-      lastFrameSample = millis();
+    // Chạy AI inference mỗi 2 giây
+    if (millis() - lastAIInference > AI_INFERENCE_INTERVAL) {
+      Serial.println("Running AI inference...");
+
+      // Chạy nhận diện ngay trong WAKE state
+      bool recognized = recognizeFace(fb);
+
+      if (recognized) {
+        Serial.println("✓ Face recognized!");
+        // Hiển thị thông báo nhận diện thành công lên màn hình
+        releaseFrame(fb);
+        displaySuccess("Hung - OK!");
+        delay(1000);
+
+        // Chuyển sang ACTION để mở khóa
+        failedAttempts = 0;
+        currentState = STATE_ACTION;
+        return;
+      } else {
+        Serial.println("✗ Face not recognized");
+        // Hiển thị thông báo tạm thời lên màn hình
+        displayError("Unknown");
+        delay(500);
+      }
+
+      lastAIInference = millis();
     }
 
-    releaseFrame(fb);
-  }
-}
+    // Kiểm tra hết thời gian 12 giây
+    if (millis() - wakeStartTime > WAKE_DURATION) {
+      Serial.println("Wake duration expired. No face recognized.");
+      releaseFrame(fb);
 
-void handleAIProcessingState() {
-  // Capture frame cho AI
-  fb = captureFrame();
-  if (fb) {
-    // Sử dụng test function
-    bool recognized = testFaceRecognition();
-
-    if (recognized) {
-      Serial.println("Face recognized! Unlocking door...");
-      failedAttempts = 0;
-      currentState = STATE_ACTION;
-      displaySuccess("Welcome!");
-    } else {
       failedAttempts++;
-      Serial.printf("Face not recognized. Failed attempts: %d/%d\n",
-                    failedAttempts, MAX_FAILED_ATTEMPTS);
+      Serial.printf("Failed attempts: %d/%d\n", failedAttempts, MAX_FAILED_ATTEMPTS);
 
       if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
         Serial.println("Too many failed attempts! Entering COOLDOWN...");
@@ -315,16 +327,20 @@ void handleAIProcessingState() {
         displayError("Try Again");
         playErrorSound();
         delay(1000);
-        currentState = STATE_WAKE;
+        cameraSleep();
+        switchToMicrophone();
+        displayIdleScreen(getTemperature(), getHumidity());
+        currentState = STATE_IDLE;
       }
+      return;
     }
 
     releaseFrame(fb);
-  } else {
-    // Nếu không capture được, quay lại WAKE
-    currentState = STATE_WAKE;
   }
 }
+
+// STATE_AI_PROCESSING đã được gộp vào WAKE state
+// Không cần handler riêng nữa
 
 void handleActionState() {
   // Mở khóa cửa
@@ -377,10 +393,6 @@ void loop() {
 
     case STATE_WAKE:
       handleWakeState();
-      break;
-
-    case STATE_AI_PROCESSING:
-      handleAIProcessingState();
       break;
 
     case STATE_ACTION:
