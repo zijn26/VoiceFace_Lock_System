@@ -183,7 +183,7 @@ Hiện tại code đang sử dụng **placeholder functions** cho AI. Để tíc
 4. Train model
 5. Export → Arduino library
 6. Giải nén vào `Arduino/libraries/`
-7. Mở `ai_placeholder.h` và thay thế `detectWakeWord()`
+7. Mở `face_reco.h` và thay thế `detectWakeWord()`
 
 ### 2. Train Face Recognition Model
 
@@ -194,11 +194,11 @@ Hiện tại code đang sử dụng **placeholder functions** cho AI. Để tíc
 3. Train model với Transfer Learning (MobileNetV2)
 4. Export → Arduino library
 5. Giải nén vào `Arduino/libraries/`
-6. Mở `ai_placeholder.h` và thay thế `recognizeFace()`
+6. Mở `face_reco.h` và thay thế `recognizeFace()`
 
 ### 3. Test AI Models
 
-Trong `ai_placeholder.h` có 2 test functions:
+Trong `face_reco.h` có 2 test functions:
 - `testWakeWord()` - Giả lập wake-word được phát hiện
 - `testFaceRecognition()` - Giả lập khuôn mặt được nhận diện
 
@@ -209,7 +209,7 @@ Uncomment các dòng test trong `SmartLock_AIoT.ino` để kiểm tra luồng ho
 ```
 BTLNhung_arduino/
 ├── SmartLock_AIoT.ino      # File chính
-├── ai_placeholder.h         # AI mock functions
+├── face_reco.h         # AI mock functions
 ├── dht_sensor.h            # DHT11 module
 ├── tft_display.h           # TFT display module
 ├── i2s_audio.h             # I2S audio module

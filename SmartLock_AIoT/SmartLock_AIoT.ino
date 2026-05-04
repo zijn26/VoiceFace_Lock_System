@@ -18,7 +18,7 @@
 #include "tft_display.h"
 #include "relay_control.h"
 #include "i2s_audio.h"
-#include "ai_placeholder.h"  // Face Recognition
+#include "face_reco.h"  // Face Recognition
 #include "wake_word.h"       // Wake Word Detection
 
 // ==================== CAMERA PINS (Freenove ESP32-S3-CAM) ====================

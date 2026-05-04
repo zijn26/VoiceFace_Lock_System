@@ -3,8 +3,8 @@
  * Sử dụng Edge Impulse model "model-phan-biet-nguoi"
  */
 
-#ifndef AI_PLACEHOLDER_H
-#define AI_PLACEHOLDER_H
+#ifndef FACE_RECO_H
+#define FACE_RECO_H
 
 #include <multi_impulse_inferencing.h>
 #include "edge-impulse-sdk/dsp/image/image.hpp"
@@ -88,14 +88,16 @@ bool recognizeFace(camera_fb_t* fb) {
     return false;
   }
 
-  // Capture và resize ảnh
-  if (!ei_camera_capture(fb, EI_CLASSIFIER_INPUT_WIDTH, EI_CLASSIFIER_INPUT_HEIGHT)) {
+  // Capture và resize ảnh (dùng giá trị từ impulse handle, không dùng macro toàn cục)
+  uint32_t img_w = impulse_handle_966942_1.impulse->input_width;
+  uint32_t img_h = impulse_handle_966942_1.impulse->input_height;
+  if (!ei_camera_capture(fb, img_w, img_h)) {
     return false;
   }
 
   // Chuẩn bị signal cho Edge Impulse
   ei::signal_t signal;
-  signal.total_length = EI_CLASSIFIER_INPUT_WIDTH * EI_CLASSIFIER_INPUT_HEIGHT;
+  signal.total_length = img_w * img_h;
   signal.get_data = &ei_camera_get_data;
 
   // Chạy inference với impulse handle của Face Recognition
@@ -109,14 +111,14 @@ bool recognizeFace(camera_fb_t* fb) {
 
   // In kết quả
   Serial.println("[AI] Predictions:");
-  for (size_t ix = 0; ix < 2; ix++) {  // Face Recognition có 2 labels
+  for (size_t ix = 0; ix < impulse_handle_966942_1.impulse->label_count; ix++) {
     Serial.printf("  %s: %.2f\n",
       result.classification[ix].label,
       result.classification[ix].value);
   }
 
   // Kiểm tra label "hung" (người được phép)
-  for (size_t ix = 0; ix < 2; ix++) {  // Face Recognition có 2 labels
+  for (size_t ix = 0; ix < impulse_handle_966942_1.impulse->label_count; ix++) {
     if (strcmp(result.classification[ix].label, "hung") == 0) {
       if (result.classification[ix].value >= FACE_RECOG_THRESHOLD) {
         Serial.println("[AI] ✓ Face RECOGNIZED: Hung!");

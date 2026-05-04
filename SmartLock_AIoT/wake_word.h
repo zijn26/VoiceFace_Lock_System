@@ -5,6 +5,9 @@
  * Labels: "hey_boo", "noise", "unknown"
  * Sample Rate: 16000 Hz
  * Window: 1 giây (16000 samples), chia 4 slices (mỗi 0.25s)
+ * 
+ * SỬ DỤNG run_classifier_continuous() cho continuous audio inference.
+ * Đây là API đúng cho việc thu âm theo từng slice rồi ghép lại.
  */
 
 #ifndef WAKE_WORD_H
@@ -24,7 +27,7 @@ typedef struct {
   int16_t *buffers[2];       // Double buffer cho continuous inference
   unsigned int buf_select;   // Buffer đang ghi
   unsigned int buf_count;    // Số sample đã ghi trong buffer hiện tại
-  unsigned int n_samples;    // Số sample cần ghi (= SLICE_SIZE = 4000)
+  unsigned int n_samples;    // Số sample cần ghi (= slice_size từ impulse)
   bool buf_ready;            // Buffer đầy, sẵn sàng inference
 } ww_inference_t;
 
@@ -43,10 +46,12 @@ static int ww_get_audio_data(size_t offset, size_t length, float *out) {
 bool initWakeWord() {
   Serial.println("  [WW] Khởi tạo Wake Word Detection...");
   
-  // Kích thước mỗi slice = 16000 / 4 = 4000 samples
-  uint32_t n_samples = EI_CLASSIFIER_SLICE_SIZE;
+  // QUAN TRỌNG: Trong multi-impulse, KHÔNG dùng EI_CLASSIFIER_SLICE_SIZE (macro toàn cục)
+  // vì nó trỏ tới model mặc định (Face Reco), không phải Wake Word.
+  // Phải lấy slice_size trực tiếp từ impulse handle của Wake Word.
+  uint32_t n_samples = impulse_handle_890261_1.impulse->slice_size;
   
-  // Cấp phát 2 buffer trong PSRAM (mỗi cái 4000 * 2 = 8KB)
+  // Cấp phát 2 buffer trong PSRAM
   ww_inference.buffers[0] = (int16_t*)ps_malloc(n_samples * sizeof(int16_t));
   ww_inference.buffers[1] = (int16_t*)ps_malloc(n_samples * sizeof(int16_t));
   
@@ -55,11 +60,16 @@ bool initWakeWord() {
     return false;
   }
   
-  // Khởi tạo
+  // Khởi tạo biến nội bộ
   ww_inference.buf_select = 0;
   ww_inference.buf_count = 0;
   ww_inference.n_samples = n_samples;
   ww_inference.buf_ready = false;
+  
+  // QUAN TRỌNG: Khởi tạo bộ nhớ tĩnh nội bộ cho run_classifier_continuous()
+  // Phải gọi TRƯỚC khi dùng run_classifier_continuous()
+  run_classifier_init(&impulse_handle_890261_1);
+  
   ww_initialized = true;
   
   Serial.printf("  [WW] Slice size: %d samples (%.2f giây)\n", n_samples, (float)n_samples / 16000.0f);
@@ -92,11 +102,12 @@ void ww_record_audio() {
   
   // Đổ vào buffer inference (dịch bit lấy 16-bit và khuếch đại âm lượng)
   for (size_t i = 0; i < samples_read; i++) {
-    // 1. Dịch phải 8 bit (đưa 24-bit của INMP441 về 16-bit chuẩn)
-    // 2. Nhân với hệ số khuếch đại (để tăng độ nhạy khi ở xa)
-    int32_t sample = (temp_buf[i] >> 8) * AUDIO_GAIN; 
+    // Khôi phục lại logic dịch bit cũ đã hoạt động tốt của bạn
+    // INMP441 gửi 24-bit data. Dịch phải 10 bit là đã tăng gain lên 64 lần so với chuẩn 16-bit.
+    // Việc thêm AUDIO_GAIN = 8 trước đó làm tín hiệu bị clipping (cắt xén) thành xung vuông/nhiễu.
+    int32_t sample = temp_buf[i] >> 10;
     
-    // 3. Giới hạn giá trị (Clipping) để chống nổ/rè loa nếu âm thanh quá to
+    // Giới hạn giá trị (Clipping)
     if (sample > 32767) sample = 32767;
     if (sample < -32768) sample = -32768;
     
@@ -119,14 +130,17 @@ bool ww_detect() {
   
   ww_inference.buf_ready = false;
   
-  // Tạo signal cho Edge Impulse
+  // Tạo signal cho Edge Impulse (1 slice audio)
   signal_t signal;
-  signal.total_length = EI_CLASSIFIER_SLICE_SIZE;
+  signal.total_length = impulse_handle_890261_1.impulse->slice_size;
   signal.get_data = &ww_get_audio_data;
   
-  // Chạy inference với impulse handle của Wake Word
+  // QUAN TRỌNG: Dùng run_classifier_continuous() thay vì run_classifier()
+  // run_classifier() cần TOÀN BỘ 16000 samples (1 giây) cùng lúc
+  // run_classifier_continuous() nhận từng slice (4000 samples = 0.25 giây)
+  //   và tự động ghép với các slice trước đó thành cửa sổ trượt 1 giây
   ei_impulse_result_t result = { 0 };
-  EI_IMPULSE_ERROR err = run_classifier(&impulse_handle_890261_1, &signal, &result, WAKE_WORD_DEBUG ? false : true);
+  EI_IMPULSE_ERROR err = run_classifier_continuous(&impulse_handle_890261_1, &signal, &result, WAKE_WORD_DEBUG ? false : true);
   
   if (err != EI_IMPULSE_OK) {
     Serial.printf("[WW] Inference error: %d\n", err);
@@ -136,10 +150,10 @@ bool ww_detect() {
   // Kiểm tra kết quả
   bool detected = false;
   
-  for (size_t ix = 0; ix < 3; ix++) {  // Wake Word có 3 labels
+  for (size_t ix = 0; ix < impulse_handle_890261_1.impulse->label_count; ix++) {
     if (WAKE_WORD_DEBUG) {
       Serial.printf("  %s: %.2f", result.classification[ix].label, result.classification[ix].value);
-      if (ix < EI_CLASSIFIER_LABEL_COUNT - 1) Serial.print(" | ");
+      if (ix < impulse_handle_890261_1.impulse->label_count - 1) Serial.print(" | ");
     }
     
     // Kiểm tra nhãn "hey_boo" có vượt ngưỡng không
@@ -161,6 +175,9 @@ bool ww_detect() {
 
 // ==================== GIẢI PHÓNG ====================
 void deinitWakeWord() {
+  // Giải phóng bộ nhớ tĩnh của run_classifier_continuous()
+  run_classifier_deinit(&impulse_handle_890261_1);
+  
   if (ww_inference.buffers[0]) { free(ww_inference.buffers[0]); ww_inference.buffers[0] = NULL; }
   if (ww_inference.buffers[1]) { free(ww_inference.buffers[1]); ww_inference.buffers[1] = NULL; }
   ww_initialized = false;

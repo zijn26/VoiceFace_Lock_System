@@ -116,7 +116,7 @@ Task watchdog got triggered
 
 ## 📝 Chỉnh sửa test mode
 
-Trong `ai_placeholder.h`:
+Trong `face_reco.h`:
 
 ```cpp
 // Đổi thành false để test failed attempts → cooldown
@@ -132,7 +132,7 @@ Sau khi test xong phần cứng:
 
 1. Train model trên [Edge Impulse](https://edgeimpulse.com/)
 2. Export Arduino library
-3. Thay thế functions trong `ai_placeholder.h`
+3. Thay thế functions trong `face_reco.h`
 4. Xem hướng dẫn chi tiết trong file đó
 
 ## 📚 Files trong project
@@ -140,7 +140,7 @@ Sau khi test xong phần cứng:
 ```
 BTLNhung_arduino/
 ├── SmartLock_AIoT.ino      # Code chính
-├── ai_placeholder.h         # AI mock (thay sau)
+├── face_reco.h         # AI mock (thay sau)
 ├── dht_sensor.h            # DHT11
 ├── tft_display.h           # TFT ST7789
 ├── i2s_audio.h             # I2S audio
