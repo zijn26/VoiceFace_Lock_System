@@ -102,7 +102,7 @@ bool initCamera() {
   config.pixel_format = PIXFORMAT_JPEG;  // <-- CHÌA KHÓA: Dùng JPEG để bypass lỗi color pipeline OV2640
   config.grab_mode = CAMERA_GRAB_LATEST; // Luôn lấy khung hình mới nhất
   config.fb_location = CAMERA_FB_IN_PSRAM;
-  config.jpeg_quality = 4;               // JPEG chất lượng cao nhất (1-63, số nhỏ = nét hơn, 4 là ngưỡng vàng)
+  config.jpeg_quality = 12;              // Tăng lên 12 (giảm dung lượng file) để tránh lỗi FB-OVF khi chạy AI
   config.fb_count = 2;                   // Double buffer cho mượt
 
   // Khởi tạo camera
@@ -259,8 +259,7 @@ void handleIdleState() {
     
     // Chuyển từ MIC sang Loa để phát câu chào
     switchToSpeaker();
-    // TODO: playWavFromFS("/wake.wav"); // Phát "Chào mừng, vui lòng quét khuôn mặt..."
-    playSuccessSound(); // Tạm dùng beep cho đến khi có file WAV
+    playWakeSound(); // Phát âm thanh "Tí Tí Tí" báo hiệu thức dậy
     
     // Đánh thức camera
     cameraWake();
@@ -318,14 +317,14 @@ void handleWakeState() {
       if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
         Serial.println("Too many failed attempts! Entering COOLDOWN...");
         displayError("Access Denied");
-        playErrorSound();
+        playCooldownSound();
         delay(2000);
         cooldownStartTime = millis();
         currentState = STATE_COOLDOWN;
         cameraSleep();
       } else {
         displayError("Try Again");
-        playErrorSound();
+        playFailSound();
         delay(1000);
         cameraSleep();
         switchToMicrophone();
@@ -344,7 +343,7 @@ void handleWakeState() {
 
 void handleActionState() {
   // Mở khóa cửa
-  playSuccessSound();
+  playPassSound();
   unlockDoorTemporary();
 
   delay(2000);

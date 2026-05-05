@@ -10,9 +10,7 @@
 #include "edge-impulse-sdk/dsp/image/image.hpp"
 
 // ==================== AI CONFIG ====================
-#define FACE_RECOG_THRESHOLD 0.6  // Ngưỡng confidence (khớp với model)
-#define EI_CAMERA_RAW_FRAME_BUFFER_COLS 320
-#define EI_CAMERA_RAW_FRAME_BUFFER_ROWS 240
+#define FACE_RECOG_THRESHOLD 0.4  // Ngưỡng confidence giảm xuống 0.4 theo yêu cầu
 #define EI_CAMERA_FRAME_BYTE_SIZE 3
 
 // ==================== BUFFER ====================
@@ -28,10 +26,10 @@ static int ei_camera_get_data(size_t offset, size_t length, float *out_ptr) {
   size_t out_ptr_ix = 0;
 
   while (pixels_left != 0) {
-    // Swap BGR to RGB (do esp32-camera bug)
-    out_ptr[out_ptr_ix] = (ei_snapshot_buf[pixel_ix + 2] << 16) +
+    // Pack RGB vào một số float theo định dạng (R << 16) | (G << 8) | B
+    out_ptr[out_ptr_ix] = (ei_snapshot_buf[pixel_ix] << 16) +
                           (ei_snapshot_buf[pixel_ix + 1] << 8) +
-                          ei_snapshot_buf[pixel_ix];
+                          ei_snapshot_buf[pixel_ix + 2];
     out_ptr_ix++;
     pixel_ix += 3;
     pixels_left--;
@@ -48,9 +46,7 @@ bool ei_camera_capture(camera_fb_t* fb, uint32_t img_width, uint32_t img_height)
 
   // Cấp phát buffer RGB888 nếu chưa có
   if (ei_snapshot_buf == NULL) {
-    ei_snapshot_buf = (uint8_t*)ps_malloc(EI_CAMERA_RAW_FRAME_BUFFER_COLS *
-                                          EI_CAMERA_RAW_FRAME_BUFFER_ROWS *
-                                          EI_CAMERA_FRAME_BYTE_SIZE);
+    ei_snapshot_buf = (uint8_t*)ps_malloc(fb->width * fb->height * EI_CAMERA_FRAME_BYTE_SIZE);
     if (ei_snapshot_buf == NULL) {
       Serial.println("[AI] Failed to allocate snapshot buffer!");
       return false;
@@ -64,13 +60,12 @@ bool ei_camera_capture(camera_fb_t* fb, uint32_t img_width, uint32_t img_height)
     return false;
   }
 
-  // Resize nếu cần (từ 320x240 → 96x96)
-  if ((img_width != EI_CAMERA_RAW_FRAME_BUFFER_COLS) ||
-      (img_height != EI_CAMERA_RAW_FRAME_BUFFER_ROWS)) {
+  // Resize nếu cần (từ kích thước thật → kích thước model yêu cầu)
+  if ((img_width != fb->width) || (img_height != fb->height)) {
     ei::image::processing::crop_and_interpolate_rgb888(
       ei_snapshot_buf,
-      EI_CAMERA_RAW_FRAME_BUFFER_COLS,
-      EI_CAMERA_RAW_FRAME_BUFFER_ROWS,
+      fb->width,
+      fb->height,
       ei_snapshot_buf,
       img_width,
       img_height);

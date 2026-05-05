@@ -119,9 +119,12 @@ void playAudio(int16_t* buffer, size_t bufferSize) {
   i2s_write(I2S_SPK_PORT, buffer, bufferSize * sizeof(int16_t), &bytesWritten, portMAX_DELAY);
 }
 
-// Phát âm thanh beep đơn giản (440Hz - note A4)
-void playBeep(int durationMs) {
-  const int frequency = 440;
+// Phát âm thanh beep (có thể tùy chỉnh tần số và thời gian)
+void playBeep(int durationMs, int frequency = 440) {
+  if (frequency <= 0) {
+    delay(durationMs);
+    return;
+  }
   const int samplesPerCycle = SAMPLE_RATE / frequency;
   const int totalSamples = (SAMPLE_RATE * durationMs) / 1000;
 
@@ -141,16 +144,39 @@ void playBeep(int durationMs) {
   free(buffer);
 }
 
-// Phát âm thanh thành công (2 beep ngắn)
-void playSuccessSound() {
-  playBeep(100);
-  delay(50);
-  playBeep(100);
+// ==================== BEEP PATTERNS ====================
+
+// 1. Âm thanh thức dậy: "Tí Tí Tí" (3 nhịp cao dần)
+void playWakeSound() {
+  playBeep(80, 523); // Đô (C5)
+  delay(40);
+  playBeep(80, 659); // Mi (E5)
+  delay(40);
+  playBeep(120, 784); // Son (G5)
 }
 
-// Phát âm thanh lỗi (1 beep dài)
-void playErrorSound() {
-  playBeep(500);
+// 2. Âm thanh thành công (Mở cửa): "Tít... Tít" (Thanh thót)
+void playPassSound() {
+  playBeep(100, 880); // La (A5)
+  delay(50);
+  playBeep(200, 1046); // Đô (C6)
+}
+
+// 3. Âm thanh thất bại (Sai mặt): "Tèn... Tèn" (Trầm, buồn)
+void playFailSound() {
+  playBeep(150, 300);
+  delay(50);
+  playBeep(300, 250);
+}
+
+// 4. Âm thanh báo động (Khóa hệ thống): Còi hụ 3 hồi
+void playCooldownSound() {
+  for (int i = 0; i < 3; i++) {
+    playBeep(200, 1000);
+    delay(50);
+    playBeep(200, 700);
+    delay(50);
+  }
 }
 
 // ==================== I2S SWITCHING ====================
