@@ -156,7 +156,7 @@ void playWakeSound() {
 }
 
 // 2. Âm thanh thành công (Mở cửa): "Tít... Tít" (Thanh thót)
-void playPassSound() {
+void playPassSound() { 
   playBeep(100, 880); // La (A5)
   delay(50);
   playBeep(200, 1046); // Đô (C6)
